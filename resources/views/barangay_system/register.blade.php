@@ -76,7 +76,15 @@
             <form method="POST" action="{{ route('register.res') }}" id="registerForm" enctype="multipart/form-data" novalidate>
                 @csrf
 
-                <div id="registrationErrors" data-error-step="{{ $errors->hasAny(['valid_id', 'valid_id_back', 'valid_id_selfie', 'pwd_id_front', 'pwd_id_back', 'student_proof']) ? 2 : 0 }}"></div>
+                @php
+                    $errorStep = match (true) {
+                        $errors->hasAny(['username', 'email', 'contact']) => 1,
+                        $errors->hasAny(['valid_id', 'valid_id_back', 'valid_id_selfie', 'pwd_id_front', 'pwd_id_back', 'student_proof']) => 2,
+                        $errors->hasAny(['password', 'password_confirmation', 'terms', 'g-recaptcha-response']) => 3,
+                        default => 0,
+                    };
+                @endphp
+                <div id="registrationErrors" data-error-step="{{ $errorStep }}"></div>
                 <div class="form-progress">
                     <div class="progress-steps">
                         <div class="step active" data-step="1">
@@ -239,11 +247,13 @@
                                 </label>
                                 <input type="tel" id="contact" name="contact" value="{{ old('contact') }}" required
                                     placeholder="{{ __('messages.blade_incident_form_blade_09xx_xxx_xxxx') }}" class="form-control @error('contact') is-invalid @enderror"
-                                    pattern="[0-9]{11}" maxlength="11" inputmode="numeric">
-                                <div class="form-hint" id="contactHint">{{ __('messages.blade_register_blade_use_11_digits_only_e_g_09123456789_we_will_check_this_b') }}</div>
-                                @error('contact')
-                                    <div class="error-message">{{ $message }}</div>
-                                @enderror
+                                    pattern="[0-9]{11}" maxlength="11" inputmode="numeric" aria-describedby="contactHint"
+                                    aria-invalid="{{ $errors->has('contact') ? 'true' : 'false' }}">
+                                <div class="form-hint @error('contact') bad @enderror" id="contactHint" aria-live="polite"
+                                    @error('contact') data-server-error="{{ $message }}" @enderror
+                                    data-default-hint="{{ __('messages.blade_register_blade_use_11_digits_only_e_g_09123456789_we_will_check_this_b') }}">
+                                    {{ $errors->first('contact') ?: __('messages.blade_register_blade_use_11_digits_only_e_g_09123456789_we_will_check_this_b') }}
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -254,9 +264,25 @@
                         </label>
                         <input type="email" id="email" name="email" value="{{ old('email') }}" required
                             placeholder="{{ __('messages.blade_incident_form_blade_your_email_example_com') }}" class="form-control @error('email') is-invalid @enderror"
-                            autocomplete="email">
-                        <div class="form-hint" id="emailHint">{{ __('messages.blade_register_blade_we_will_verify_this_email_for_account_updates_and_notif') }}</div>
-                        @error('email')
+                            autocomplete="email" aria-describedby="emailHint"
+                            aria-invalid="{{ $errors->has('email') ? 'true' : 'false' }}">
+                        <div class="form-hint @error('email') bad @enderror" id="emailHint" aria-live="polite"
+                            @error('email') data-server-error="{{ $message }}" @enderror
+                            data-default-hint="{{ __('messages.blade_register_blade_we_will_verify_this_email_for_account_updates_and_notif') }}">
+                            {{ $errors->first('email') ?: __('messages.blade_register_blade_we_will_verify_this_email_for_account_updates_and_notif') }}
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="username">
+                            <i class="fas fa-user-circle"></i> {{ __('messages.register_username_label') }} *
+                        </label>
+                        <input type="text" id="username" name="username" value="{{ old('username') }}" required
+                            placeholder="{{ __('messages.blade_register_blade_choose_a_username') }}" class="form-control @error('username') is-invalid @enderror"
+                            autocomplete="username" maxlength="50" aria-describedby="usernameHint"
+                            aria-invalid="{{ $errors->has('username') ? 'true' : 'false' }}">
+                        <div class="form-hint" id="usernameHint" aria-live="polite">{{ __('messages.blade_register_blade_this_will_be_your_login_username') }}</div>
+                        @error('username')
                             <div class="error-message">{{ $message }}</div>
                         @enderror
                     </div>
@@ -506,19 +532,6 @@
 
                 <div class="form-step" id="step3">
                     <h3><i class="fas fa-lock"></i> {{ __('messages.register_step2_title') }}</h3>
-
-                    <div class="form-group">
-                        <label for="username">
-                            <i class="fas fa-user-circle"></i> {{ __('messages.register_username_label') }} *
-                        </label>
-                        <input type="text" id="username" name="username" value="{{ old('username') }}" required
-                            placeholder="{{ __('messages.blade_register_blade_choose_a_username') }}" class="form-control @error('username') is-invalid @enderror"
-                            autocomplete="username">
-                        <div class="form-hint" id="usernameHint">{{ __('messages.blade_register_blade_this_will_be_your_login_username') }}</div>
-                        @error('username')
-                            <div class="error-message">{{ $message }}</div>
-                        @enderror
-                    </div>
 
                     <div class="row g-3">
                         <div class="col-md-6">
@@ -828,26 +841,13 @@
         'v5' => __('messages.validation_name_format'),
         'v6' => __('messages.validation_name_min_length'),
         'v7' => __('messages.blade_register_blade_checking_username_availability'),
-        'v8' => __('messages.form_email_label'),
-        'v9' => __('messages.register_contact_label'),
         'v10' => __('messages.blade_register_blade_this_will_be_your_login_username'),
-        'v11' => __('messages.blade_runtime_username_format_invalid'),
         'v12' => __('messages.blade_js_username_must_be_at_least_4_characters_long'),
-        'v13' => __('messages.blade_runtime_username_allowed_chars'),
-        'v14' => __('messages.blade_runtime_username_route_invalid'),
         'v15' => __('messages.blade_runtime_username_available'),
         'v16' => __('messages.blade_js_username_is_already_taken'),
         'v17' => __('messages.blade_runtime_username_check_unavailable'),
-        'v18' => __('messages.blade_runtime_contact_default_hint'),
-        'v19' => __('messages.blade_runtime_email_default_hint'),
         'v20' => __('messages.validation_email_format'),
         'v21' => __('messages.validation_contact_format'),
-        'v22' => __('messages.blade_runtime_complete_mobile_first'),
-        'v23' => __('messages.blade_jsdyn_checking_field_availability'),
-        'v24' => __('messages.blade_runtime_field_route_invalid'),
-        'v25' => __('messages.blade_runtime_field_available'),
-        'v26' => __('messages.blade_runtime_field_taken'),
-        'v27' => __('messages.blade_runtime_field_check_failed'),
         'v28' => __('messages.blade_runtime_username_required'),
         'v29' => __('messages.blade_js_username_may_only_contain_letters_numbers_underscores_dots'),
         'v30' => __('messages.blade_register_blade_passwords_must_match'),
@@ -861,8 +861,6 @@
         'v38' => __('messages.blade_runtime_scan_clear_front'),
         'v39' => __('messages.validation_field_required'),
         'v40' => __('messages.blade_js_address_must_be_at_least_10_characters_long'),
-        'v41' => __('messages.blade_js_email_is_already_taken'),
-        'v42' => __('messages.blade_js_contact_number_is_already_registered'),
         'v43' => __('messages.blade_runtime_place_birth_format'),
         'v44' => __('messages.blade_runtime_place_birth_min'),
         'v45' => __('messages.validation_dob_future'),
@@ -932,10 +930,11 @@
         'v109' => __('messages.blade_jsdyn_password_strength_label'),
         'v110' => __('messages.blade_runtime_complete_captcha'),
         'v111' => __('messages.blade_register_blade_creating_account'),
-        'v112' => $errors->hasAny(['username', 'password', 'password_confirmation', 'terms', 'g-recaptcha-response']) ? 'true' : 'false',
+        'contactFormatValid' => __('registration.contact_format_valid'),
+        'usernameAvailabilityUrl' => route('register.check-username', [], false),
     ],
 ])
-<script src="{{ asset('js/pages/barangay_system/register-dynamic1.js') }}"></script>
+<script src="{{ asset('js/pages/barangay_system/register-dynamic1.js') }}?v={{ filemtime(public_path('js/pages/barangay_system/register-dynamic1.js')) }}"></script>
     @if($captchaEnabled && !empty($recaptchaSiteKey))
         <script src="https://www.google.com/recaptcha/api.js" async defer></script>
     @endif

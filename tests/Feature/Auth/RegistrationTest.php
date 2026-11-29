@@ -21,6 +21,36 @@ class RegistrationTest extends TestCase
         $this->get('/register')->assertOk();
     }
 
+    public function test_username_can_be_checked_before_submitting_registration(): void
+    {
+        Residents::factory()->create(['username' => 'taken_username'])->delete();
+
+        $this->getJson('/register/check-username?username=TAKEN_USERNAME')
+            ->assertOk()->assertJsonPath('available', false);
+
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            $this->getJson('/register/check-username?username=available_username')
+                ->assertOk()->assertJsonPath('available', true);
+        }
+
+        $this->postJson('/register', ['username' => 'TAKEN_USERNAME'])
+            ->assertUnprocessable()->assertJsonValidationErrors('username');
+    }
+
+    public function test_duplicate_contact_details_return_to_the_first_step(): void
+    {
+        $resident = Residents::factory()->create();
+
+        $this->from('/register')->post('/register', [
+            'email' => strtoupper($resident->email),
+            'contact' => $resident->contact,
+        ])->assertRedirect('/register')->assertSessionHasErrors(['email', 'contact', 'valid_id']);
+
+        $response = $this->get('/register')->assertOk();
+        $response->assertSee('data-error-step="1"', false)
+            ->assertSee('This contact number is already registered');
+    }
+
     public static function captchaModes(): array
     {
         return ['disabled' => [false], 'enabled' => [true]];

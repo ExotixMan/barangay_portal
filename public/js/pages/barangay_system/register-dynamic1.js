@@ -32,13 +32,8 @@ const __cfg_barangay_system_register_1 = JSON.parse(document.getElementById('js-
             const recaptchaEnabled = String(__cfg_barangay_system_register_1.v1).toLowerCase() === 'true';
 
             let usernameCheckTimer = null;
-            let usernameCheckSeq = 0;
+            let usernameCheck = null;
             let isProgrammaticSubmit = false;
-            const usernameCheckState = {
-                value: '',
-                status: 'idle',
-                message: '',
-            };
 
             let currentStep = 1;
             const totalSteps = 3;
@@ -138,297 +133,141 @@ const __cfg_barangay_system_register_1 = JSON.parse(document.getElementById('js-
 
             const usernameField = document.getElementById('username');
             if (usernameField) {
-                usernameField.addEventListener('input', function(e) {
-                    this.value = this.value.replace(/\s/g, '');
+                usernameField.addEventListener('input', () => {
+                    usernameField.value = usernameField.value.replace(/\s/g, '');
+                    usernameField.parentNode.querySelector('.error-message')?.remove();
+                    usernameField.classList.remove('is-invalid');
+                    clearTimeout(usernameCheckTimer);
+                    usernameCheck = null;
 
-                    this.classList.remove('is-invalid');
-                    const existingError = this.parentNode.querySelector('.error-message');
-                    if (existingError) {
-                        existingError.remove();
+                    const username = usernameField.value;
+                    if (!username) {
+                        setUsernameHint(__cfg_barangay_system_register_1.v10);
+                        return;
                     }
 
-                    if (usernameHint) {
-                        usernameHint.textContent = __cfg_barangay_system_register_1.v7;
-                        usernameHint.classList.remove('good', 'bad');
+                    const formatError = getUsernameFormatError(username);
+                    if (formatError) {
+                        setUsernameHint(formatError, 'invalid');
+                        return;
                     }
 
-                    if (usernameCheckTimer) {
-                        clearTimeout(usernameCheckTimer);
-                    }
-
-                    usernameCheckTimer = setTimeout(() => {
-                        checkUsernameAvailability(this.value);
-                    }, 350);
+                    setUsernameHint(__cfg_barangay_system_register_1.v7);
+                    usernameCheckTimer = setTimeout(() => checkUsernameAvailability(), 350);
                 });
 
-                usernameField.addEventListener('blur', function() {
-                    validateUsernameField(this);
-                    checkUsernameAvailability(this.value, true);
-                });
+                usernameField.addEventListener('blur', () => checkUsernameAvailability());
             }
 
             if (emailInput) {
-                emailInput.addEventListener('input', function() {
-                    this.value = this.value.trim().toLowerCase();
-                    checkAccountAvailability('email', this.value, emailHint, __cfg_barangay_system_register_1.v8);
-                });
-
-                emailInput.addEventListener('blur', function() {
-                    checkAccountAvailability('email', this.value, emailHint, __cfg_barangay_system_register_1.v8, true);
+                emailInput.addEventListener('input', () => {
+                    emailInput.value = emailInput.value.trim().toLowerCase();
+                    refreshContactHint(emailInput, emailHint);
                 });
             }
 
             if (contactInput) {
-                contactInput.addEventListener('input', function() {
-                    this.value = this.value.replace(/\D/g, '').slice(0, 11);
-                    checkAccountAvailability('contact', this.value, contactHint, __cfg_barangay_system_register_1.v9);
-                });
-
-                contactInput.addEventListener('blur', function() {
-                    checkAccountAvailability('contact', this.value, contactHint, __cfg_barangay_system_register_1.v9, true);
+                contactInput.addEventListener('input', () => {
+                    contactInput.value = contactInput.value.replace(/\D/g, '').slice(0, 11);
+                    refreshContactHint(contactInput, contactHint);
                 });
             }
 
-            async function checkUsernameAvailability(rawUsername, force = false) {
-                const username = String(rawUsername || '').trim().toLowerCase();
-
-                if (!force && username === usernameCheckState.value && (usernameCheckState.status === 'available' || usernameCheckState.status === 'unavailable')) {
-                    return usernameCheckState.status === 'available';
+            function getContactFormatError(field) {
+                if (field === contactInput) {
+                    return /^09\d{9}$/.test(field.value) ? null : __cfg_barangay_system_register_1.v21;
                 }
 
-                if (username === '') {
-                    usernameCheckState.value = username;
-                    usernameCheckState.status = 'idle';
-                    usernameCheckState.message = '';
-                    if (usernameHint) {
-                        usernameHint.textContent = __cfg_barangay_system_register_1.v10;
-                        usernameHint.classList.remove('good', 'bad');
-                    }
-                    return false;
-                }
-
-                const usernameRegex = /^[a-zA-Z0-9_.-]+$/;
-                if (!usernameRegex.test(username) || username.length < 4) {
-                    usernameCheckState.value = username;
-                    usernameCheckState.status = 'invalid';
-                    usernameCheckState.message = __cfg_barangay_system_register_1.v11;
-                    if (usernameHint) {
-                        usernameHint.textContent = username.length < 4
-                            ? __cfg_barangay_system_register_1.v12
-                            : __cfg_barangay_system_register_1.v13;
-                        usernameHint.classList.remove('good');
-                        usernameHint.classList.add('bad');
-                    }
-                    return false;
-                }
-
-                const requestId = ++usernameCheckSeq;
-                usernameCheckState.value = username;
-                usernameCheckState.status = 'checking';
-                usernameCheckState.message = __cfg_barangay_system_register_1.v7;
-
-                if (usernameHint) {
-                    usernameHint.textContent = __cfg_barangay_system_register_1.v7;
-                    usernameHint.classList.remove('good', 'bad');
-                }
-
-                try {
-                    const response = await fetch(`/register/check-availability?field=username&value=${encodeURIComponent(username)}`, {
-                        headers: {
-                            'Accept': 'application/json',
-                        },
-                    });
-
-                    const contentType = response.headers.get('content-type') || '';
-                    const data = contentType.includes('application/json')
-                        ? await response.json()
-                        : { message: __cfg_barangay_system_register_1.v14 };
-
-                    if (requestId !== usernameCheckSeq) {
-                        return false;
-                    }
-
-                    if (response.ok && data.available) {
-                        usernameCheckState.status = 'available';
-                        usernameCheckState.message = data.message || __cfg_barangay_system_register_1.v15;
-                        if (usernameHint) {
-                            usernameHint.textContent = usernameCheckState.message;
-                            usernameHint.classList.remove('bad');
-                            usernameHint.classList.add('good');
-                        }
-                        return true;
-                    }
-
-                    usernameCheckState.status = 'unavailable';
-                    usernameCheckState.message = data.message || __cfg_barangay_system_register_1.v16;
-                    if (usernameHint) {
-                        usernameHint.textContent = usernameCheckState.message;
-                        usernameHint.classList.remove('good');
-                        usernameHint.classList.add('bad');
-                    }
-                    return false;
-                } catch (error) {
-                    if (requestId !== usernameCheckSeq) {
-                        return false;
-                    }
-
-                    usernameCheckState.status = 'error';
-                    usernameCheckState.message = __cfg_barangay_system_register_1.v17;
-                    if (usernameHint) {
-                        usernameHint.textContent = usernameCheckState.message;
-                        usernameHint.classList.remove('good');
-                        usernameHint.classList.add('bad');
-                    }
-                    return false;
-                }
+                return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(field.value.trim())
+                    ? null
+                    : __cfg_barangay_system_register_1.v20;
             }
 
-            const accountCheckSeq = {
-                email: 0,
-                contact: 0,
-            };
+            function refreshContactHint(field, hint) {
+                field.parentNode.querySelector('.error-message')?.remove();
 
-            const accountCheckState = {
-                email: { value: '', status: 'idle', message: '' },
-                contact: { value: '', status: 'idle', message: '' },
-            };
+                const value = field.value.trim().toLowerCase();
+                const sameAsSubmitted = value === field.defaultValue.trim().toLowerCase();
+                const serverError = sameAsSubmitted ? hint?.dataset.serverError : null;
+                const error = serverError || (value ? getContactFormatError(field) : null);
+                field.classList.toggle('is-invalid', Boolean(error));
+                field.setAttribute('aria-invalid', String(Boolean(error)));
 
-            async function checkAccountAvailability(field, rawValue, hintEl, label, force = false) {
-                const normalized = field === 'contact'
-                    ? String(rawValue || '').replace(/\D/g, '')
-                    : String(rawValue || '').trim().toLowerCase();
-
-                const defaultMessage = field === 'contact'
-                    ? __cfg_barangay_system_register_1.v18
-                    : __cfg_barangay_system_register_1.v19;
-
-                if (!accountCheckState[field]) {
-                    accountCheckState[field] = { value: '', status: 'idle', message: '' };
-                    accountCheckSeq[field] = 0;
+                if (hint) {
+                    const message = value ? __cfg_barangay_system_register_1.contactFormatValid : hint.dataset.defaultHint;
+                    hint.textContent = error || message;
+                    hint.classList.toggle('bad', Boolean(error));
+                    hint.classList.toggle('good', Boolean(value) && !error);
                 }
 
-                if (normalized === '') {
-                    accountCheckState[field] = { value: normalized, status: 'idle', message: '' };
-                    if (hintEl) {
-                        hintEl.textContent = defaultMessage;
-                        hintEl.classList.remove('good', 'bad');
-                    }
-                    return false;
-                }
-
-                if (field === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
-                    accountCheckState[field] = { value: normalized, status: 'invalid', message: __cfg_barangay_system_register_1.v20 };
-                    if (hintEl) {
-                        hintEl.textContent = __cfg_barangay_system_register_1.v20;
-                        hintEl.classList.remove('good');
-                        hintEl.classList.add('bad');
-                    }
-                    return false;
-                }
-
-                if (field === 'contact' && !/^09\d{9}$/.test(normalized)) {
-                    accountCheckState[field] = { value: normalized, status: 'invalid', message: __cfg_barangay_system_register_1.v21 };
-                    if (hintEl) {
-                        hintEl.textContent = normalized.length < 11
-                            ? __cfg_barangay_system_register_1.v22
-                            : __cfg_barangay_system_register_1.v21;
-                        hintEl.classList.remove('good');
-                        hintEl.classList.add('bad');
-                    }
-                    return false;
-                }
-
-                if (!force && accountCheckState[field].value === normalized && ['available', 'unavailable'].includes(accountCheckState[field].status)) {
-                    return accountCheckState[field].status === 'available';
-                }
-
-                const requestId = ++accountCheckSeq[field];
-                accountCheckState[field] = { value: normalized, status: 'checking', message: __cfg_barangay_system_register_1.v23.replace(':field', label.toLowerCase()) };
-
-                if (hintEl) {
-                    hintEl.textContent = __cfg_barangay_system_register_1.v23.replace(':field', label.toLowerCase());
-                    hintEl.classList.remove('good', 'bad');
-                }
-
-                try {
-                    const response = await fetch(`/register/check-availability?field=${encodeURIComponent(field)}&value=${encodeURIComponent(normalized)}`, {
-                        headers: {
-                            'Accept': 'application/json',
-                        },
-                    });
-
-                    const contentType = response.headers.get('content-type') || '';
-                    const data = contentType.includes('application/json')
-                        ? await response.json()
-                        : { message: __cfg_barangay_system_register_1.v24.replace(':field', label) };
-
-                    if (requestId !== accountCheckSeq[field]) {
-                        return false;
-                    }
-
-                    if (response.ok && data.available) {
-                        accountCheckState[field] = { value: normalized, status: 'available', message: data.message || __cfg_barangay_system_register_1.v25.replace(':field', label) };
-                        if (hintEl) {
-                            hintEl.textContent = accountCheckState[field].message;
-                            hintEl.classList.remove('bad');
-                            hintEl.classList.add('good');
-                        }
-                        return true;
-                    }
-
-                    accountCheckState[field] = { value: normalized, status: 'unavailable', message: data.message || __cfg_barangay_system_register_1.v26.replace(':field', label) };
-                    if (hintEl) {
-                        hintEl.textContent = accountCheckState[field].message;
-                        hintEl.classList.remove('good');
-                        hintEl.classList.add('bad');
-                    }
-                    return false;
-                } catch (error) {
-                    if (requestId !== accountCheckSeq[field]) {
-                        return false;
-                    }
-
-                    accountCheckState[field] = {
-                        value: normalized,
-                        status: 'error',
-                        message: __cfg_barangay_system_register_1.v27.replace(':field', label),
-                    };
-
-                    if (hintEl) {
-                        hintEl.textContent = accountCheckState[field].message;
-                        hintEl.classList.remove('good');
-                        hintEl.classList.add('bad');
-                    }
-                    return false;
-                }
+                return error;
             }
 
-            function validateUsernameField(field) {
-                const fieldValue = field.value.trim();
+            function getUsernameFormatError(username) {
+                if (!username) return __cfg_barangay_system_register_1.v28;
+                if (!/^[a-zA-Z0-9_.-]+$/.test(username)) return __cfg_barangay_system_register_1.v29;
+                if (username.length < 4) return __cfg_barangay_system_register_1.v12;
+                return null;
+            }
 
-                field.classList.remove('is-invalid');
-                const existingError = field.parentNode.querySelector('.error-message');
-                if (existingError) {
-                    existingError.remove();
+            function setUsernameHint(message, status) {
+                if (!usernameHint) return;
+
+                const invalid = status === 'taken' || status === 'invalid';
+                usernameHint.textContent = message;
+                usernameHint.classList.toggle('good', status === 'available');
+                usernameHint.classList.toggle('bad', invalid || status === 'error');
+                usernameField.setAttribute('aria-invalid', String(invalid));
+            }
+
+            function checkUsernameAvailability(refresh = false) {
+                clearTimeout(usernameCheckTimer);
+
+                const username = usernameField.value.trim().toLowerCase();
+                if (getUsernameFormatError(username)) return false;
+
+                if (usernameCheck?.value === username && (
+                    usernameCheck.status === 'checking' || (!refresh && usernameCheck.status !== 'error')
+                )) {
+                    return usernameCheck.result;
                 }
 
-                if (!fieldValue) {
-                    showFieldError(field, __cfg_barangay_system_register_1.v28);
+                const check = { value: username, status: 'checking' };
+                usernameCheck = check;
+                setUsernameHint(__cfg_barangay_system_register_1.v7);
+                check.result = fetchUsernameAvailability(check);
+                return check.result;
+            }
+
+            async function fetchUsernameAvailability(check) {
+                let available;
+
+                try {
+                    const query = new URLSearchParams({ username: check.value });
+                    const response = await fetch(`${__cfg_barangay_system_register_1.usernameAvailabilityUrl}?${query}`, {
+                        headers: { Accept: 'application/json' },
+                        cache: 'no-store',
+                    });
+
+                    if (response.ok) {
+                        const data = await response.json();
+                        available = data?.available;
+                    }
+                } catch {
+                    available = undefined;
+                }
+
+                if (usernameCheck !== check || usernameField.value.trim().toLowerCase() !== check.value) return false;
+
+                if (typeof available !== 'boolean') {
+                    check.status = 'error';
+                    setUsernameHint(__cfg_barangay_system_register_1.v17, 'error');
                     return false;
                 }
 
-                const usernameRegex = /^[a-zA-Z0-9_.-]+$/;
-                if (!usernameRegex.test(fieldValue)) {
-                    showFieldError(field, __cfg_barangay_system_register_1.v29);
-                    return false;
-                }
-
-                if (fieldValue.length < 4) {
-                    showFieldError(field, __cfg_barangay_system_register_1.v12);
-                    return false;
-                }
-
-                return true;
+                check.status = available ? 'available' : 'taken';
+                setUsernameHint(available ? __cfg_barangay_system_register_1.v15 : __cfg_barangay_system_register_1.v16, check.status);
+                return available;
             }
 
             function updatePasswordMatchUI() {
@@ -516,6 +355,15 @@ const __cfg_barangay_system_register_1 = JSON.parse(document.getElementById('js-
 
                     const fieldValue = field.value.trim();
 
+                    if (field.id === 'username') {
+                        const formatError = getUsernameFormatError(fieldValue);
+                        if (formatError) {
+                            isValid = false;
+                            setUsernameHint(formatError, 'invalid');
+                        }
+                        return;
+                    }
+
                     if (!fieldValue) {
                         isValid = false;
                         showFieldError(field, __cfg_barangay_system_register_1.v39);
@@ -533,45 +381,14 @@ const __cfg_barangay_system_register_1 = JSON.parse(document.getElementById('js-
                         }
                     }
 
-                    if (field.id === 'username') {
-                        const usernameRegex = /^[a-zA-Z0-9_.-]+$/;
-                        if (!usernameRegex.test(fieldValue)) {
-                            isValid = false;
-                            showFieldError(field, __cfg_barangay_system_register_1.v29);
-                        } else if (fieldValue.length < 4) {
-                            isValid = false;
-                            showFieldError(field, __cfg_barangay_system_register_1.v12);
-                        } else if (usernameCheckState.value === fieldValue.toLowerCase() && usernameCheckState.status === 'unavailable') {
-                            isValid = false;
-                            showFieldError(field, __cfg_barangay_system_register_1.v16);
-                        }
-                    }
-
                     if (field.id === 'address' && fieldValue.length < 10) {
                         isValid = false;
                         showFieldError(field, __cfg_barangay_system_register_1.v40);
                     }
 
-                    if (field.type === 'email') {
-                        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-                        if (!emailRegex.test(fieldValue)) {
-                            isValid = false;
-                            showFieldError(field, __cfg_barangay_system_register_1.v20);
-                        } else if (accountCheckState.email?.value === fieldValue.toLowerCase() && accountCheckState.email?.status === 'unavailable') {
-                            isValid = false;
-                            showFieldError(field, accountCheckState.email.message || __cfg_barangay_system_register_1.v41);
-                        }
-                    }
-
-                    if (field.id === 'contact') {
-                        const phoneRegex = /^09\d{9}$/;
-                        if (!phoneRegex.test(fieldValue)) {
-                            isValid = false;
-                            showFieldError(field, __cfg_barangay_system_register_1.v21);
-                        } else if (accountCheckState.contact?.value === fieldValue && accountCheckState.contact?.status === 'unavailable') {
-                            isValid = false;
-                            showFieldError(field, accountCheckState.contact.message || __cfg_barangay_system_register_1.v42);
-                        }
+                    if (field === emailInput || field === contactInput) {
+                        const hint = field === emailInput ? emailHint : contactHint;
+                        if (refreshContactHint(field, hint)) isValid = false;
                     }
 
                     if (field.id === 'place_of_birth') {
@@ -2577,13 +2394,21 @@ const __cfg_barangay_system_register_1 = JSON.parse(document.getElementById('js-
             });
 
             nextButtons.forEach(button => {
-                button.addEventListener('click', function(e) {
-                    e.preventDefault();
-                    const nextStep = this.getAttribute('data-next');
+                button.addEventListener('click', async (event) => {
+                    event.preventDefault();
+                    if (!validateStep(currentStep)) return;
 
-                    if (validateStep(currentStep)) {
-                        goToStep(nextStep);
+                    if (currentStep === 1 && usernameField) {
+                        button.disabled = true;
+                        const available = await checkUsernameAvailability();
+                        button.disabled = false;
+                        if (!available) {
+                            usernameField.focus();
+                            return;
+                        }
                     }
+
+                    goToStep(button.dataset.next);
                 });
             });
 
@@ -2754,6 +2579,11 @@ const __cfg_barangay_system_register_1 = JSON.parse(document.getElementById('js-
 
                     event.preventDefault();
 
+                    if (currentStep < totalSteps) {
+                        document.querySelector('.form-step.active .btn-next')?.click();
+                        return;
+                    }
+
                     buildResidentAddress();
 
                     const invalidStep = [1, 2, 3].find(step => !validateStep(step));
@@ -2769,18 +2599,12 @@ const __cfg_barangay_system_register_1 = JSON.parse(document.getElementById('js-
                         return;
                     }
 
-                    if (usernameField) {
-                        const usernameAvailable = await checkUsernameAvailability(usernameField.value, true);
-                        if (!usernameAvailable) {
-                            showFieldError(usernameField, usernameCheckState.message || __cfg_barangay_system_register_1.v16);
-                            const group = usernameField.closest('.form-group');
-                            if (group) {
-                                group.classList.add('shake');
-                                setTimeout(() => group.classList.remove('shake'), 400);
-                            }
-                            return;
-                        }
+                    if (usernameField && !await checkUsernameAvailability(true)) {
+                        goToStep('step1');
+                        usernameField.focus();
+                        return;
                     }
+                    if (isProgrammaticSubmit) return;
 
                     if (recaptchaEnabled) {
                         const captchaToken = window.grecaptcha ? window.grecaptcha.getResponse() : '';
@@ -2825,10 +2649,11 @@ const __cfg_barangay_system_register_1 = JSON.parse(document.getElementById('js-
             updatePasswordUI();
             updatePasswordMatchUI();
 
-            const hasStep2Errors = String(__cfg_barangay_system_register_1.v112).toLowerCase() === 'true';
-            const documentErrorStep = document.getElementById('registrationErrors')?.dataset.errorStep;
-            if (documentErrorStep === '2') { goToStep('step2'); }
-            else if (hasStep2Errors) {
-                goToStep('step3');
+            const errorStep = document.getElementById('registrationErrors')?.dataset.errorStep;
+            if (['1', '2', '3'].includes(errorStep)) {
+                goToStep(`step${errorStep}`);
+                if (errorStep === '1') {
+                    document.querySelector('#step1 :is(#username, #email, #contact).is-invalid')?.focus();
+                }
             }
         });
