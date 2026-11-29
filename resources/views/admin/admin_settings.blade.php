@@ -372,29 +372,6 @@
                             </section>
 
                             <section id="document" class="settings-panel-card" data-settings-panel>
-                            @php
-                                $documentTemplates = [
-                                    'clearance' => [
-                                        'title' => 'Barangay Clearance',
-                                        'filename' => 'Clearance_Template.docx',
-                                        'description' => 'Used when generating barangay clearance documents.',
-                                        'icon' => 'fas fa-file-contract',
-                                    ],
-                                    'indigency' => [
-                                        'title' => 'Certificate of Indigency',
-                                        'filename' => 'Indigency_Template.docx',
-                                        'description' => 'Used when generating indigency certificates.',
-                                        'icon' => 'fas fa-file-invoice',
-                                    ],
-                                    'residency' => [
-                                        'title' => 'Certificate of Residency',
-                                        'filename' => 'Residency_Template.docx',
-                                        'description' => 'Used when generating residency certificates.',
-                                        'icon' => 'fas fa-house-user',
-                                    ],
-                                ];
-                            @endphp
-
                             <div class="panel-header">
                                 <div class="panel-title-wrap">
                                     <div class="panel-icon">
@@ -427,27 +404,20 @@
 
                                 <div class="doc-template-grid">
                                     @foreach($documentTemplates as $key => $template)
-                                        @php
-                                            $templatePath = public_path('document_template/' . $template['filename']);
-                                            $templateExists = file_exists($templatePath);
-                                            $templateSize = $templateExists ? number_format(filesize($templatePath) / 1024, 1) . ' KB' : 'Missing';
-                                            $templateModified = $templateExists ? date('M d, Y h:i A', filemtime($templatePath)) : 'File not found';
-                                        @endphp
-
                                         <article class="doc-template-card">
                                             <div class="doc-template-top">
                                                 <div class="doc-template-icon">
                                                     <i class="{{ $template['icon'] }}"></i>
                                                 </div>
 
-                                                <span class="doc-template-status {{ $templateExists ? 'is-ready' : 'is-missing' }}">
-                                                    <i class="fas {{ $templateExists ? 'fa-circle-check' : 'fa-triangle-exclamation' }} me-1"></i>
-                                                    {{ $templateExists ? 'Ready' : 'Missing' }}
+                                                <span class="doc-template-status {{ $template['status'] === 'Ready' ? 'is-ready' : 'is-missing' }}">
+                                                    <i class="fas {{ $template['status'] === 'Ready' ? 'fa-circle-check' : 'fa-triangle-exclamation' }} me-1"></i>
+                                                    {{ $template['status'] }}
                                                 </span>
                                             </div>
 
                                             <div class="doc-template-body">
-                                                <h3>{{ $template['title'] }}</h3>
+                                                <h3>{{ $template['label'] }}</h3>
                                                 <p>{{ $template['description'] }}</p>
 
                                                 <div class="doc-template-meta">
@@ -457,17 +427,17 @@
                                                     </div>
                                                     <div>
                                                         <span>Size</span>
-                                                        <strong>{{ $templateSize }}</strong>
+                                                        <strong>{{ $template['size'] }}</strong>
                                                     </div>
                                                     <div>
                                                         <span>Last updated</span>
-                                                        <strong>{{ $templateModified }}</strong>
+                                                        <strong>{{ $template['modified'] }}</strong>
                                                     </div>
                                                 </div>
                                             </div>
 
                                             <div class="doc-template-actions">
-                                                @if($templateExists)
+                                                @if($template['status'] !== 'Missing')
                                                     <a href="{{ route('admin.settings.templates.download', $key) }}"
                                                     class="btn btn-outline-secondary w-100">
                                                         <i class="fas fa-download me-2"></i>
@@ -496,6 +466,10 @@
                                                     data-file-name-target="file_name_{{ $key }}"
                                                     required
                                                 >
+
+                                                @error('template_file', 'template_' . $key)
+                                                    <small class="field-error" role="alert">{{ $message }}</small>
+                                                @enderror
 
                                                 <button type="submit"
                                                         class="btn btn-action w-100"
@@ -550,7 +524,7 @@
                                         </div>
                                         <div class="field-card-v2 @error('sms.api_key') has-error @enderror">
                                             <label for="sms_api_key">API Key</label>
-                                            <div class="input-group secret-group">
+                                            <div class="secret-group">
                                                 <input type="password" id="sms_api_key" name="sms[api_key]" value="{{ old('sms.api_key', '') }}" placeholder="{{ $smsApiReady ? 'Configured — enter a new key to replace it' : 'Enter Semaphore API key' }}" class="form-control @error('sms.api_key') is-invalid @enderror" data-secret-field data-secret-configured="{{ $smsApiReady ? '1' : '0' }}" autocomplete="new-password">
                                                 <button type="button" class="btn btn-outline-secondary toggle-secret" aria-label="Show or hide SMS API key"><i class="fas fa-eye"></i></button>
                                             </div>
@@ -669,7 +643,7 @@
 
                                         <div class="field-card-v2 span-two @error('email.api_key') has-error @enderror" data-email-provider-group="api">
                                             <label for="email_api_key">Provider API Key</label>
-                                            <div class="input-group secret-group">
+                                            <div class="secret-group">
                                                 <input type="password" id="email_api_key" name="email[api_key]" value="{{ old('email.api_key', '') }}" placeholder="{{ $emailApiReady ? 'Configured — enter a new key to replace it' : 'Enter provider API key' }}" class="form-control @error('email.api_key') is-invalid @enderror" data-secret-field data-secret-configured="{{ $emailApiReady ? '1' : '0' }}" autocomplete="new-password">
                                                 <button type="button" class="btn btn-outline-secondary toggle-secret" aria-label="Show or hide API key"><i class="fas fa-eye"></i></button>
                                             </div>
@@ -726,7 +700,7 @@
                                         </div>
                                         <div class="field-card-v2 span-two @error('email.password') has-error @enderror" data-email-provider-group="smtp">
                                             <label for="email_password">SMTP Password</label>
-                                            <div class="input-group secret-group">
+                                            <div class="secret-group">
                                                 <input type="password" id="email_password" name="email[password]" value="{{ old('email.password', '') }}" placeholder="{{ $emailPasswordReady ? 'Configured — enter a new password to replace it' : 'Enter SMTP password' }}" class="form-control @error('email.password') is-invalid @enderror" data-secret-field data-secret-configured="{{ $emailPasswordReady ? '1' : '0' }}" autocomplete="new-password">
                                                 <button type="button" class="btn btn-outline-secondary toggle-secret" aria-label="Show or hide SMTP password"><i class="fas fa-eye"></i></button>
                                             </div>
@@ -793,7 +767,7 @@
                                         </div>
                                         <div class="field-card-v2 @error('ai.keys.gemini') has-error @enderror">
                                             <label for="ai_keys_gemini">Gemini Key</label>
-                                            <div class="input-group secret-group">
+                                            <div class="secret-group">
                                                 <input type="password" id="ai_keys_gemini" name="ai[keys][gemini]" value="{{ old('ai.keys.gemini', '') }}" placeholder="{{ $geminiKeyReady ? 'Configured — enter a new key to replace it' : 'Enter Gemini API key' }}" class="form-control @error('ai.keys.gemini') is-invalid @enderror" data-secret-field data-secret-configured="{{ $geminiKeyReady ? '1' : '0' }}" autocomplete="new-password">
                                                 <button type="button" class="btn btn-outline-secondary toggle-secret" aria-label="Show or hide Gemini key"><i class="fas fa-eye"></i></button>
                                             </div>
@@ -805,7 +779,7 @@
                                         </div>
                                         <div class="field-card-v2 @error('ai.keys.groq') has-error @enderror">
                                             <label for="ai_keys_groq">Groq Key</label>
-                                            <div class="input-group secret-group">
+                                            <div class="secret-group">
                                                 <input type="password" id="ai_keys_groq" name="ai[keys][groq]" value="{{ old('ai.keys.groq', '') }}" placeholder="{{ $groqKeyReady ? 'Configured — enter a new key to replace it' : 'Enter Groq API key' }}" class="form-control @error('ai.keys.groq') is-invalid @enderror" data-secret-field data-secret-configured="{{ $groqKeyReady ? '1' : '0' }}" autocomplete="new-password">
                                                 <button type="button" class="btn btn-outline-secondary toggle-secret" aria-label="Show or hide Groq key"><i class="fas fa-eye"></i></button>
                                             </div>
@@ -817,7 +791,7 @@
                                         </div>
                                         <div class="field-card-v2 full-span @error('ai.keys.cloudflare') has-error @enderror">
                                             <label for="ai_keys_cloudflare">Cloudflare Token</label>
-                                            <div class="input-group secret-group">
+                                            <div class="secret-group">
                                                 <input type="password" id="ai_keys_cloudflare" name="ai[keys][cloudflare]" value="{{ old('ai.keys.cloudflare', '') }}" placeholder="{{ $cloudflareKeyReady ? 'Configured — enter a new token to replace it' : 'Enter Cloudflare token' }}" class="form-control @error('ai.keys.cloudflare') is-invalid @enderror" data-secret-field data-secret-configured="{{ $cloudflareKeyReady ? '1' : '0' }}" autocomplete="new-password">
                                                 <button type="button" class="btn btn-outline-secondary toggle-secret" aria-label="Show or hide Cloudflare token"><i class="fas fa-eye"></i></button>
                                             </div>
@@ -846,7 +820,7 @@
                                     <div class="security-grid mb-3">
                                         <div class="field-card-v2 @error('security.session_timeout') has-error @enderror">
                                             <label for="security_session_timeout">Session Timeout</label>
-                                            <div class="input-group clean-input-group has-end-text">
+                                            <div class="clean-input-group has-end-text">
                                                 <input type="number" id="security_session_timeout" min="300" max="86400" name="security[session_timeout]" value="{{ old('security.session_timeout', data_get($settings, 'security.session_timeout')) }}" class="form-control @error('security.session_timeout') is-invalid @enderror">
                                                 <span class="input-group-text">seconds</span>
                                             </div>
@@ -890,7 +864,7 @@
                                         </div>
                                         <div class="field-card-v2 @error('security.recaptcha_secret_key') has-error @enderror">
                                             <label for="security_recaptcha_secret_key">reCAPTCHA Secret Key</label>
-                                            <div class="input-group secret-group">
+                                            <div class="secret-group">
                                                 <input type="password" id="security_recaptcha_secret_key" name="security[recaptcha_secret_key]" value="{{ old('security.recaptcha_secret_key', '') }}" placeholder="{{ $recaptchaSecretReady ? 'Configured — enter a new secret to replace it' : 'Enter reCAPTCHA secret key' }}" class="form-control @error('security.recaptcha_secret_key') is-invalid @enderror" data-secret-field data-secret-configured="{{ $recaptchaSecretReady ? '1' : '0' }}" autocomplete="new-password">
                                                 <button type="button" class="btn btn-outline-secondary toggle-secret" aria-label="Show or hide reCAPTCHA secret key"><i class="fas fa-eye"></i></button>
                                             </div>
@@ -917,7 +891,7 @@
                         </div>
                     </div>
                 </form>
-                @foreach(['clearance', 'indigency', 'residency'] as $templateType)
+                @foreach(array_keys($documentTemplates) as $templateType)
                     <form
                         id="templateUploadForm_{{ $templateType }}"
                         method="POST"

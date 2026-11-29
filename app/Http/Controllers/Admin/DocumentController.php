@@ -139,48 +139,8 @@ class DocumentController extends Controller
 
         $record = IndigencyApplication::findOrFail($id);
 
-        $templatePath = app(DocumentTemplateStorageService::class)->path('Indigency_Template.docx');
-
-        if (!file_exists($templatePath)) {
-            abort(404, 'Indigency Word template not found');
-        }
-
-        $nameParts = array_filter([
-            $record->first_name,
-            $record->middle_name,
-            $record->last_name,
-            $record->suffix
-        ]);
-        $fullName = strtoupper(trim(implode(' ', $nameParts)));
-        
-        $createdDate = Carbon::parse($record->created_at);
-
-        $adminUser = auth('admin')->user();
-        $resolvedStaffName = trim((string) ($adminUser?->full_name ?? ''));
-        if ($resolvedStaffName === '') {
-            $resolvedStaffName = trim(($adminUser?->first_name ?? '') . ' ' . ($adminUser?->last_name ?? ''));
-        }
-        if ($resolvedStaffName === '') {
-            $resolvedStaffName = trim((string) ($adminUser?->username ?? ''));
-        }
-        $staffName = strtoupper($resolvedStaffName !== '' ? $resolvedStaffName : 'BARANGAY STAFF');
-
-        $day = strtoupper($createdDate->format('jS')); 
-        $month = strtoupper($createdDate->format('F'));  
-        $year = strtoupper($createdDate->format('Y'));   
-
-        $address = strtoupper($record->address ?? 'N/A');
-
-        $purpose = $record->purpose == 'other' ? strtoupper($record->purpose_other ?? 'N/A') : strtoupper(str_replace('_', ' ', $record->purpose ?? 'N/A'));
-
-        $templateProcessor = new TemplateProcessor($templatePath);
-        $templateProcessor->setValue('FULL_NAME', $fullName);
-        $templateProcessor->setValue('ADDRESS', $address);
-        $templateProcessor->setValue('PURPOSE', $purpose);
-        $templateProcessor->setValue('DAY', $day);
-        $templateProcessor->setValue('MONTH', $month);
-        $templateProcessor->setValue('YEAR', $year);
-        $templateProcessor->setValue('STAFF_NAME', $staffName);
+        $templateProcessor = app(DocumentTemplateStorageService::class)
+            ->renderCertificate('indigency', $record, $request->user('admin'));
 
         $fileName = 'indigency_' . $record->reference_number . '.docx';
         $outputDir = storage_path('app/generated');
@@ -206,49 +166,8 @@ class DocumentController extends Controller
 
         $record = BarangayClearance::findOrFail($id);
 
-        $templatePath = app(DocumentTemplateStorageService::class)->path('Clearance_Template.docx');
-
-        if (!file_exists($templatePath)) {
-            abort(404, 'Clearance Word template not found');
-        }
-
-        $nameParts = array_filter([
-            $record->first_name,
-            $record->middle_name,
-            $record->last_name,
-            $record->suffix
-        ]);
-        $fullName = strtoupper(trim(implode(' ', $nameParts)));
-
-        $createdDate = Carbon::parse($record->created_at);
-
-        $adminUser = auth('admin')->user();
-        $resolvedStaffName = trim((string) ($adminUser?->full_name ?? ''));
-        if ($resolvedStaffName === '') {
-            $resolvedStaffName = trim(($adminUser?->first_name ?? '') . ' ' . ($adminUser?->last_name ?? ''));
-        }
-        if ($resolvedStaffName === '') {
-            $resolvedStaffName = trim((string) ($adminUser?->username ?? ''));
-        }
-        $staffName = strtoupper($resolvedStaffName !== '' ? $resolvedStaffName : 'BARANGAY STAFF');
-
-        $day = strtoupper($createdDate->format('jS'));
-        $month = strtoupper($createdDate->format('F'));
-        $year = strtoupper($createdDate->format('Y'));
-
-        $address = strtoupper($record->address ?? 'N/A');
-        $purpose = $record->purpose === 'other'
-            ? strtoupper($record->purpose_other ?? 'N/A')
-            : strtoupper(str_replace('_', ' ', $record->purpose ?? 'N/A'));
-
-        $templateProcessor = new TemplateProcessor($templatePath);
-        $templateProcessor->setValue('FULL_NAME', $fullName);
-        $templateProcessor->setValue('ADDRESS', $address);
-        $templateProcessor->setValue('PURPOSE', $purpose);
-        $templateProcessor->setValue('DAY', $day);
-        $templateProcessor->setValue('MONTH', $month);
-        $templateProcessor->setValue('YEAR', $year);
-        $templateProcessor->setValue('STAFF_NAME', $staffName);
+        $templateProcessor = app(DocumentTemplateStorageService::class)
+            ->renderCertificate('clearance', $record, $request->user('admin'));
 
         $fileName = 'clearance_' . $record->reference_number . '.docx';
         $outputDir = storage_path('app/generated');
@@ -274,49 +193,8 @@ class DocumentController extends Controller
 
         $record = ResidencyApplication::findOrFail($id);
 
-        $templatePath = app(DocumentTemplateStorageService::class)->path('Residency_Template.docx');
-
-        if (!file_exists($templatePath)) {
-            abort(404, 'Residency Word template not found');
-        }
-
-        $nameParts = array_filter([
-            $record->first_name,
-            $record->middle_name,
-            $record->last_name,
-            $record->suffix
-        ]);
-        $fullName = strtoupper(trim(implode(' ', $nameParts)));
-
-        $createdDate = Carbon::parse($record->created_at);
-
-        $adminUser = auth('admin')->user();
-        $resolvedStaffName = trim((string) ($adminUser?->full_name ?? ''));
-        if ($resolvedStaffName === '') {
-            $resolvedStaffName = trim(($adminUser?->first_name ?? '') . ' ' . ($adminUser?->last_name ?? ''));
-        }
-        if ($resolvedStaffName === '') {
-            $resolvedStaffName = trim((string) ($adminUser?->username ?? ''));
-        }
-        $staffName = strtoupper($resolvedStaffName !== '' ? $resolvedStaffName : 'BARANGAY STAFF');
-
-        $day = strtoupper($createdDate->format('jS'));
-        $month = strtoupper($createdDate->format('F'));
-        $year = strtoupper($createdDate->format('Y'));
-
-        $address = strtoupper($record->address ?? 'N/A');
-        $purpose = $record->purpose === 'other'
-            ? strtoupper($record->purpose_other ?? 'N/A')
-            : strtoupper(str_replace('_', ' ', $record->purpose ?? 'N/A'));
-
-        $templateProcessor = new TemplateProcessor($templatePath);
-        $templateProcessor->setValue('FULL_NAME', $fullName);
-        $templateProcessor->setValue('ADDRESS', $address);
-        $templateProcessor->setValue('PURPOSE', $purpose);
-        $templateProcessor->setValue('DAY', $day);
-        $templateProcessor->setValue('MONTH', $month);
-        $templateProcessor->setValue('YEAR', $year);
-        $templateProcessor->setValue('STAFF_NAME', $staffName);
+        $templateProcessor = app(DocumentTemplateStorageService::class)
+            ->renderCertificate('residency', $record, $request->user('admin'));
 
         $fileName = 'residency_' . $record->reference_number . '.docx';
         $outputDir = storage_path('app/generated');

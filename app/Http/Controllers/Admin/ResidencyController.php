@@ -12,14 +12,12 @@ use App\Services\DocumentPdfService;
 use App\Services\DocumentTemplateStorageService;
 use App\Services\EmailDeliveryService;
 use App\Support\HandlesPrivateUploads;
-use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use PhpOffice\PhpWord\TemplateProcessor;
 
 class ResidencyController extends Controller
 {
@@ -670,18 +668,8 @@ class ResidencyController extends Controller
 
         $record = Residency::findOrFail($id);
 
-        $templatePath = app(DocumentTemplateStorageService::class)->path('Doc2.docx');
-
-        if (! file_exists($templatePath)) {
-            abort(404, 'Word template not found');
-        }
-
-        $full_name = trim($record->first_name.' '.$record->middle_name.' '.$record->last_name.' '.$record->suffix);
-
-        $templateProcessor = new TemplateProcessor($templatePath);
-        $templateProcessor->setValue('SERVICE_TYPE', 'Certificate of Residency');
-        $templateProcessor->setValue('FULL_NAME', $full_name);
-        $templateProcessor->setValue('DATE_ISSUED', Carbon::parse($record->created_at)->format('F d, Y'));
+        $templateProcessor = app(DocumentTemplateStorageService::class)
+            ->renderCertificate('residency', $record, $request->user('admin'));
 
         $fileName = 'certificate_'.$record->reference_number.'.docx';
         $outputDir = storage_path('app/generated');

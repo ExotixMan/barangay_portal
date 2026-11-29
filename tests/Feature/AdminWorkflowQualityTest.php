@@ -13,14 +13,19 @@ use App\Models\IndigencyApplication;
 use App\Models\Project;
 use App\Models\ResidencyApplication;
 use App\Models\Residents;
+use App\Services\DocumentTemplateStorageService;
 use App\Services\EmailDeliveryService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PhpOffice\PhpWord\IOFactory;
+use PhpOffice\PhpWord\PhpWord;
 use Tests\TestCase;
+use ZipArchive;
 
 class AdminWorkflowQualityTest extends TestCase
 {
@@ -45,16 +50,9 @@ class AdminWorkflowQualityTest extends TestCase
     #[DataProvider('certificateModules')]
     public function test_certificate_create_edit_status_archive_and_restore(string $module, string $model): void
     {
-        $resident = Residents::factory()->create();
-        $payload = ['resident_id' => $resident->id, 'first_name' => $resident->firstname, 'last_name' => $resident->lastname,
-            'birthdate' => '1990-01-01', 'birth_place' => 'Malabon', 'gender' => 'male', 'civil_status' => 'single',
-            'address' => '25 Camia Street', 'contact_number' => $resident->contact, 'email' => $resident->email,
-            'years_residing' => '5-10', 'residency_type' => 'owner', 'household_members' => 3,
-            'monthly_income' => 'below 5k', 'purpose' => 'employment',
-            'primary_proof' => UploadedFile::fake()->createWithContent('proof.pdf', '%PDF-1.4 synthetic proof')];
-        $this->post(route('admin.'.$module.'.store'), $payload)->assertSessionHasNoErrors()->assertSessionHas('success');
+        $payload = $this->createCertificate($module);
         $record = $model::sole();
-        $this->assertSame($resident->id, $record->user_id);
+        $this->assertSame($payload['resident_id'], $record->user_id);
         Storage::disk('local')->assertExists($record->primary_proof);
         $this->assertStringStartsWith('private/', $record->primary_proof);
         unset($payload['primary_proof'], $payload['resident_id']);
@@ -68,6 +66,69 @@ class AdminWorkflowQualityTest extends TestCase
         $this->assertSoftDeleted($record);
         $this->post(route('admin.'.$module.'.restore', $record->id))->assertSessionHas('success');
         $this->assertFalse($record->fresh()->trashed());
+    }
+
+    #[DataProvider('certificateModules')]
+    public function test_uploaded_certificate_template_is_used_by_both_generation_routes(string $module, string $model): void
+    {
+        $this->createCertificate($module);
+        $record = $model::sole();
+        $record->update(['address' => 'North & West']);
+
+        $temp = sys_get_temp_dir().'/certificate-test-'.Str::uuid();
+        File::makeDirectory($temp, 0700);
+        $this->app->useStoragePath($temp);
+
+        try {
+            $template = new PhpWord();
+            $template->addSection()->addText('Replacement certificate ${FULL_NAME} ${ADDRESS} ${DATE_ISSUED}');
+            $path = $temp.'/replacement.docx';
+            IOFactory::createWriter($template, 'Word2007')->save($path);
+            $settingsUrl = route('admin.settings.index').'#document';
+            $uploadUrl = route('admin.settings.templates.upload', $module);
+
+            $this->post($uploadUrl, ['template_file' => new UploadedFile($path, 'replacement.docx', null, null, true)])
+                ->assertRedirect($settingsUrl)->assertSessionHas('success');
+
+            $filename = DocumentTemplateStorageService::CERTIFICATES[$module]['filename'];
+            $backups = File::glob(storage_path('app/private/document_templates/backups/*.docx'));
+            $this->assertCount(1, $backups);
+            $this->assertSame(file_get_contents(public_path('document_template/'.$filename)), file_get_contents($backups[0]));
+            $download = $this->get(route('admin.settings.templates.download', $module))->assertDownload($filename);
+            $this->assertSame(file_get_contents($path), file_get_contents($download->baseResponse->getFile()->getPathname()));
+            $this->get(route('admin.settings.index'))->assertOk()->assertViewHas('documentTemplates',
+                fn ($templates) => $templates[$module]['size'] === number_format(filesize($path) / 1024, 1).' KB');
+
+            $this->post($uploadUrl, ['template_file' => UploadedFile::fake()->createWithContent('bad.docx', 'Invalid file')])
+                ->assertRedirect($settingsUrl)->assertSessionHasErrorsIn('template_'.$module, 'template_file');
+
+            foreach (['document', 'document.'.$module.'_only'] as $route) {
+                $response = $this->get(route('admin.'.$module.'.'.$route, ['id' => $record->id]))->assertOk();
+                $zip = new ZipArchive();
+                $this->assertTrue($zip->open($response->baseResponse->getFile()->getPathname()));
+                $document = $zip->getFromName('word/document.xml');
+                $zip->close();
+                $this->assertStringContainsString('Replacement certificate', $document);
+                $this->assertStringContainsString('NORTH &amp; WEST', $document);
+                $this->assertStringNotContainsString('${', $document);
+            }
+        } finally {
+            File::deleteDirectory($temp);
+        }
+    }
+
+    private function createCertificate(string $module): array
+    {
+        $resident = Residents::factory()->create();
+        $payload = ['resident_id' => $resident->id, 'first_name' => $resident->firstname, 'last_name' => $resident->lastname,
+            'birthdate' => '1990-01-01', 'birth_place' => 'Malabon', 'gender' => 'male', 'civil_status' => 'single',
+            'address' => '25 Camia Street', 'contact_number' => $resident->contact, 'email' => $resident->email,
+            'years_residing' => '5-10', 'residency_type' => 'owner', 'household_members' => 3,
+            'monthly_income' => 'below 5k', 'purpose' => 'employment',
+            'primary_proof' => UploadedFile::fake()->createWithContent('proof.pdf', '%PDF-1.4 synthetic proof')];
+        $this->post(route('admin.'.$module.'.store'), $payload)->assertSessionHasNoErrors()->assertSessionHas('success');
+
+        return $payload;
     }
 
     public static function contentModules(): array

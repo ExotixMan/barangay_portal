@@ -877,25 +877,13 @@
                     return false;
                 }
 
-                const fileName = file.name || '';
-                const fileNameLower = fileName.toLowerCase();
-                const validMimeTypes = [
-                    '',
-                    'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-                ];
-
-                if (!fileNameLower.endsWith('.docx') || !validMimeTypes.includes(file.type)) {
-                    addError(errors, input, 'Template file must be a valid .docx document.');
+                if (!file.name.toLowerCase().endsWith('.docx')) {
+                    addError(errors, input, 'Template file must be a .docx document.');
                     return false;
                 }
 
-                if (file.size > 5 * 1024 * 1024) {
-                    addError(errors, input, 'Template file must not exceed 5 MB.');
-                    return false;
-                }
-
-                if (/[<>:"/\\|?*\u0000-\u001F]/.test(fileName)) {
-                    addError(errors, input, 'Template filename contains invalid characters.');
+                if (file.size > 10 * 1024 * 1024) {
+                    addError(errors, input, 'Template file must not exceed 10 MB.');
                     return false;
                 }
 

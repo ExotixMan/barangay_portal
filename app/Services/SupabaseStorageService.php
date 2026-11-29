@@ -87,7 +87,9 @@ class SupabaseStorageService
         }
 
         $localDirectory = dirname($object) === '.' ? 'private' : 'private/'.dirname($object);
-        Storage::disk('local')->putFileAs($localDirectory, $file, basename($object));
+        if (Storage::disk('local')->putFileAs($localDirectory, $file, basename($object)) === false) {
+            throw new RuntimeException('Could not save the private file.');
+        }
 
         return 'private/'.$object;
     }
@@ -110,7 +112,9 @@ class SupabaseStorageService
         if (! is_dir(dirname($fullPath))) {
             mkdir(dirname($fullPath), 0755, true);
         }
-        file_put_contents($fullPath, $contents);
+        if (file_put_contents($fullPath, $contents) === false) {
+            throw new RuntimeException('Could not save the private file.');
+        }
 
         return 'private/'.$object;
     }

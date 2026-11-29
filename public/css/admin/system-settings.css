@@ -828,10 +828,9 @@
             border-radius: 12px 0 0 12px;
         }
 
-        .clean-input-group.has-end-text .input-group-text {
-            border-left: 0;
-            border-right: 1px solid var(--line-strong);
-            border-radius: 0 12px 12px 0;
+        .settings-page-v2 .has-end-text > .input-group-text {
+            border-inline: 1px solid var(--line-strong);
+            border-radius: 0 12px 12px 0 !important;
         }
 
         .secret-group .form-control { border-radius: 12px 0 0 12px; }
@@ -2092,6 +2091,7 @@
         }
 
         .settings-page-v2 .secret-group > .form-control {
+            border-right: 0;
             border-radius: 9px 0 0 9px;
         }
 

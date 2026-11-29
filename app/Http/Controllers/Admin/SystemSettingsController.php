@@ -5,13 +5,17 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Services\AdminSettingsService;
 use App\Services\DocumentTemplateStorageService;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\File;
 use App\Services\SemaphoreService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Validator;
+use RuntimeException;
 
 class SystemSettingsController extends Controller
 {
@@ -31,6 +35,7 @@ class SystemSettingsController extends Controller
         return view('admin.admin_settings', [
             'settings' => $settings,
             'templatePreview' => $this->renderTemplatePreview($settings),
+            'documentTemplates' => app(DocumentTemplateStorageService::class)->catalog(),
             'configScore' => data_get($settings, 'health.score', 0),
             'configChecks' => data_get($settings, 'health.checks', []),
         ]);
@@ -235,28 +240,12 @@ class SystemSettingsController extends Controller
         return $changed;
     }
 
-    private const DOCUMENT_TEMPLATES = [
-        'clearance' => [
-            'label' => 'Barangay Clearance',
-            'filename' => 'Clearance_Template.docx',
-        ],
-        'indigency' => [
-            'label' => 'Certificate of Indigency',
-            'filename' => 'Indigency_Template.docx',
-        ],
-        'residency' => [
-            'label' => 'Certificate of Residency',
-            'filename' => 'Residency_Template.docx',
-        ],
-    ];
-
     private function resolveDocumentTemplate(string $type): array
     {
-        if (! array_key_exists($type, self::DOCUMENT_TEMPLATES)) {
-            abort(404);
-        }
+        $template = DocumentTemplateStorageService::CERTIFICATES[$type] ?? null;
+        abort_if($template === null, 404);
 
-        return self::DOCUMENT_TEMPLATES[$type];
+        return $template;
     }
 
     public function downloadDocumentTemplate(string $type)
@@ -266,9 +255,9 @@ class SystemSettingsController extends Controller
         $path = app(DocumentTemplateStorageService::class)->path($template['filename']);
 
         if (! $path || ! File::exists($path)) {
-            return back()->withErrors([
-                'template_file' => $template['label'] . ' file is missing.',
-            ]);
+            return redirect()->route('admin.settings.index')->withFragment('document')->withErrors([
+                'template_file' => $template['label'].' file is missing.',
+            ], 'template_'.$type);
         }
 
         return response()->download($path, $template['filename'], [
@@ -280,28 +269,42 @@ class SystemSettingsController extends Controller
     {
         $template = $this->resolveDocumentTemplate($type);
 
-        $request->validate([
+        $templates = app(DocumentTemplateStorageService::class);
+        $redirect = redirect()->route('admin.settings.index')->withFragment('document');
+        $validator = Validator::make($request->all(), [
             'template_file' => [
+                'bail',
                 'required',
                 'file',
-                'mimes:docx',
+                'extensions:docx',
                 'max:10240',
+                function (string $attribute, UploadedFile $file, \Closure $fail) use ($templates): void {
+                    if (! $templates->isWordDocument($file)) {
+                        $fail('Choose a valid Word (.docx) template.');
+                    }
+                },
             ],
         ], [
             'template_file.required' => 'Please choose a DOCX file first.',
-            'template_file.mimes' => 'Only .docx files are allowed.',
-            'template_file.max' => 'The template must not be larger than 10MB.',
+            'template_file.extensions' => 'Only .docx files are allowed.',
+            'template_file.max' => 'The template must not be larger than 10 MB.',
         ]);
 
-        app(DocumentTemplateStorageService::class)->store(
-            $request->file('template_file'),
-            $template['filename']
-        );
+        if ($validator->fails()) {
+            return $redirect->withErrors($validator, 'template_'.$type);
+        }
 
-        return back()->with(
-            'success',
-            $template['label'] . ' template uploaded successfully to persistent storage. The previous template was backed up.'
-        );
+        try {
+            $templates->store($request->file('template_file'), $template['filename']);
+        } catch (ConnectionException|RuntimeException $exception) {
+            report($exception);
+
+            return $redirect->withErrors([
+                'template_file' => 'The template could not be saved. Please try again.',
+            ], 'template_'.$type);
+        }
+
+        return $redirect->with('success', $template['label'].' template updated.');
     }
 
     public function refreshSemaphoreStats(SemaphoreService $semaphore)

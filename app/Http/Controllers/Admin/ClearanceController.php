@@ -12,14 +12,12 @@ use App\Services\DocumentPdfService;
 use App\Services\DocumentTemplateStorageService;
 use App\Services\EmailDeliveryService;
 use App\Support\HandlesPrivateUploads;
-use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use PhpOffice\PhpWord\TemplateProcessor;
 
 class ClearanceController extends Controller
 {
@@ -592,52 +590,8 @@ class ClearanceController extends Controller
 
         $record = BarangayClearance::findOrFail($id);
 
-        $templates = app(DocumentTemplateStorageService::class);
-        $templatePath = $templates->path('Clearance_Template.docx')
-            ?? $templates->path('Doc2.docx');
-
-        if (! file_exists($templatePath)) {
-            abort(404, 'Word template not found');
-        }
-
-        $nameParts = array_filter([
-            $record->first_name,
-            $record->middle_name,
-            $record->last_name,
-            $record->suffix,
-        ]);
-        $full_name = strtoupper(trim(implode(' ', $nameParts)));
-
-        $createdDate = Carbon::parse($record->created_at);
-        $day = strtoupper($createdDate->format('jS'));
-        $month = strtoupper($createdDate->format('F'));
-        $year = strtoupper($createdDate->format('Y'));
-
-        $address = strtoupper($record->address ?? 'N/A');
-        $purpose = $record->purpose === 'other'
-            ? strtoupper($record->purpose_other ?? 'N/A')
-            : strtoupper(str_replace('_', ' ', $record->purpose ?? 'N/A'));
-
-        $adminUser = auth('admin')->user();
-        $resolvedStaffName = trim((string) ($adminUser?->full_name ?? ''));
-        if ($resolvedStaffName === '') {
-            $resolvedStaffName = trim(($adminUser?->first_name ?? '').' '.($adminUser?->last_name ?? ''));
-        }
-        if ($resolvedStaffName === '') {
-            $resolvedStaffName = trim((string) ($adminUser?->username ?? ''));
-        }
-        $staffName = strtoupper($resolvedStaffName !== '' ? $resolvedStaffName : 'BARANGAY STAFF');
-
-        $templateProcessor = new TemplateProcessor($templatePath);
-        $templateProcessor->setValue('SERVICE_TYPE', 'Barangay Clearance');
-        $templateProcessor->setValue('FULL_NAME', $full_name);
-        $templateProcessor->setValue('ADDRESS', $address);
-        $templateProcessor->setValue('PURPOSE', $purpose);
-        $templateProcessor->setValue('DAY', $day);
-        $templateProcessor->setValue('MONTH', $month);
-        $templateProcessor->setValue('YEAR', $year);
-        $templateProcessor->setValue('STAFF_NAME', $staffName);
-        $templateProcessor->setValue('DATE_ISSUED', Carbon::parse($record->created_at)->format('F d, Y'));
+        $templateProcessor = app(DocumentTemplateStorageService::class)
+            ->renderCertificate('clearance', $record, $request->user('admin'));
 
         $fileName = 'barangay_clearance_'.$record->reference_number.'.docx';
         $outputDir = storage_path('app/generated');

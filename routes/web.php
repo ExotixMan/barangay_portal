@@ -206,12 +206,11 @@ Route::get('/verify-otp', function (Request $request) {
             );
         }
 
-        $email = (string) $admin->email;
-        [$name, $domain] = array_pad(explode('@', $email, 2), 2, '');
+        $contactDigits = preg_replace('/\D+/', '', (string) $admin->contact_number);
 
-        $maskedContact = strlen($name) > 2
-            ? substr($name, 0, 2).'****@'.$domain
-            : '****@'.$domain;
+        if (strlen($contactDigits) >= 4) {
+            $maskedContact = '******'.substr($contactDigits, -4);
+        }
 
         return view('barangay_system.verify_otp', [
             'otpCooldownSeconds' => (int) $cooldownSeconds,

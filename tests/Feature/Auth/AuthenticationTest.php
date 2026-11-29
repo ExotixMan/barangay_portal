@@ -2,8 +2,12 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Models\AdminRole;
+use App\Models\AdminUser;
 use App\Models\Residents;
+use App\Services\AdminSettingsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class AuthenticationTest extends TestCase
@@ -13,6 +17,33 @@ class AuthenticationTest extends TestCase
     public function test_login_screen_can_be_rendered(): void
     {
         $this->get('/login')->assertOk();
+    }
+
+    public function test_admin_otp_screen_shows_the_masked_sms_destination(): void
+    {
+        $this->partialMock(AdminSettingsService::class, fn ($mock) => $mock
+            ->shouldReceive('get')->with('security.login_otp_enabled', 'false')->andReturn(true));
+        $role = AdminRole::create(['name' => 'staff']);
+        $admin = AdminUser::create([
+            'first_name' => 'Test',
+            'last_name' => 'Administrator',
+            'email' => 'admin@example.test',
+            'username' => 'test_admin',
+            'password' => bcrypt('Password123!'),
+            'contact_number' => '0912 345 6789',
+            'status' => 'active',
+            'role_id' => $role->id,
+        ]);
+
+        $smsEndpoint = 'https://api.semaphore.co/api/v4/messages';
+        Http::preventStrayRequests();
+        Http::fake([$smsEndpoint => Http::response()]);
+
+        $this->post('/login', ['login' => $admin->username, 'password' => 'Password123!'])
+            ->assertRedirect(route('otp.form'));
+        Http::assertSent(fn ($request) => $request->url() === $smsEndpoint && $request['number'] === '639123456789');
+        $this->get(route('otp.form'))->assertOk()
+            ->assertSee('******6789')->assertDontSee('ad****@example.test')->assertDontSee($admin->contact_number);
     }
 
     public function test_verified_residents_can_login_with_username_and_password(): void
