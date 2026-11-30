@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Validation\Rules\Password as PasswordRules;
+use Illuminate\Validation\ValidationException;
 
 class ResidentsController extends Controller
 {
@@ -67,13 +68,13 @@ class ResidentsController extends Controller
             'middlename' => 'nullable|string|max:255|regex:/^[\pL\s\'\.,-]+$/u',
             'lastname' => 'required|string|max:255|regex:/^[\pL\s\'\.,-]+$/u',
             'suffix' => 'nullable|string|max:10|in:None,Jr.,Sr.,II,III,IV,V',
-            'email' => ['required', 'email', new CaseInsensitiveUnique('residents', 'email')],
+            'email' => ['required', 'email', 'max:255'],
             'address' => 'required|string|max:255',
             'birthdate' => 'required|date|before_or_equal:'.now()->subYearsNoOverflow(18)->toDateString(),
             'gender' => 'required|string|in:Male,Female,Prefer not to say',
             'civil_status' => 'required|string|in:Single,Married,Widowed,Separated',
             'place_of_birth' => 'required|string|max:255|regex:/^[\pL\s\'\.,-]+$/u',
-            'contact' => 'required|string|max:11|regex:/^09\d{9}$/|unique:residents,contact',
+            'contact' => ['required', 'string', 'max:11', 'regex:/^09\d{9}$/'],
 
             'valid_id' => 'required|file|mimes:jpg,jpeg,png,pdf|max:5120',
             'valid_id_back' => 'required|file|mimes:jpg,jpeg,png,pdf|max:5120',
@@ -90,8 +91,10 @@ class ResidentsController extends Controller
             'terms' => 'accepted',
         ];
 
-        if ($captchaEnabled) {
-            $rules['g-recaptcha-response'] = 'required|string';
+        if (! $captchaEnabled) {
+            foreach ($this->registrationContactDuplicateRules() as $field => $duplicateRules) {
+                $rules[$field] = [...$rules[$field], ...$duplicateRules];
+            }
         }
 
         $messages = [
@@ -130,18 +133,13 @@ class ResidentsController extends Controller
             'student_proof.mimes' => 'Student proof must be JPG, JPEG, PNG, or PDF.',
             'student_proof.max' => 'Student proof must not exceed 5MB.',
             'terms.accepted' => 'You must agree to the Terms and Conditions and Privacy Policy',
-            'g-recaptcha-response.required' => 'Please complete the CAPTCHA verification',
         ];
 
         $data = $request->validate($rules, $messages);
 
-        if ($captchaEnabled && ! $this->verifyRecaptcha(
-            (string) $request->input('g-recaptcha-response'),
-            (string) $request->ip()
-        )) {
-            return back()
-                ->withErrors(['g-recaptcha-response' => 'CAPTCHA verification failed. Please try again.'])
-                ->withInput();
+        if ($captchaEnabled) {
+            $this->registrationContactCaptcha($request, $data);
+            $this->validateRegistrationContactDuplicates($data);
         }
 
         if (UploadedImageComparator::areSameOrNearDuplicate(
@@ -247,6 +245,7 @@ class ResidentsController extends Controller
             $request->session()->put('otp_purpose', 'register');
             $request->session()->put('resident_otp_hash', $resident->phone_otp);
             $request->session()->put('otp_account_type', 'resident');
+            $request->session()->forget('registration_contact_captcha');
 
             return redirect()->route('otp.form')
                 ->with('success', 'Registration successful. Please verify your mobile number with OTP.');
@@ -259,6 +258,59 @@ class ResidentsController extends Controller
                 ->with('fail', 'Registration failed. Please try again.')
                 ->withInput();
         }
+    }
+
+    public function checkRegistrationContacts(Request $request)
+    {
+        abort_unless($this->settings->get('security.captcha_enabled', false), 404);
+
+        $data = $request->validate([
+            'email' => ['required', 'email', 'max:255'],
+            'contact' => ['required', 'string', 'regex:/^09\d{9}$/'],
+        ]);
+        $expiresAt = $this->registrationContactCaptcha($request, $data);
+        $this->validateRegistrationContactDuplicates($data);
+
+        return response()->json(['expires_at' => $expiresAt]);
+    }
+
+    private function validateRegistrationContactDuplicates(array $data): void
+    {
+        validator($data, $this->registrationContactDuplicateRules(), [
+            'contact.unique' => 'This contact number is already registered.',
+        ])->validate();
+    }
+
+    private function registrationContactDuplicateRules(): array
+    {
+        return [
+            'email' => [new CaseInsensitiveUnique('residents', 'email')],
+            'contact' => ['unique:residents,contact'],
+        ];
+    }
+
+    private function registrationContactCaptcha(Request $request, array $data): int
+    {
+        $subject = mb_strtolower(trim($data['email'])).'|'.$data['contact'];
+        $fingerprint = hash_hmac('sha256', $subject, (string) config('app.key'));
+        $previous = $request->session()->get('registration_contact_captcha');
+        if ($previous && $previous['fingerprint'] === $fingerprint && $previous['expires_at'] > now()->timestamp) {
+            return $previous['expires_at'];
+        }
+
+        $token = $request->validate(['g-recaptcha-response' => ['required', 'string']], [
+            'g-recaptcha-response.required' => __('messages.blade_runtime_complete_captcha'),
+        ])['g-recaptcha-response'];
+        if (! $this->verifyRecaptcha($token, (string) $request->ip())) {
+            throw ValidationException::withMessages([
+                'g-recaptcha-response' => __('registration.contact_captcha_failed'),
+            ]);
+        }
+
+        $expiresAt = now()->addMinutes(30)->timestamp;
+        $request->session()->put('registration_contact_captcha', ['fingerprint' => $fingerprint, 'expires_at' => $expiresAt]);
+
+        return $expiresAt;
     }
 
     private function verifyRecaptcha(string $token, string $ip): bool

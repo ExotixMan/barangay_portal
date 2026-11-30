@@ -172,6 +172,8 @@ Route::get('/register', function () {
 Route::post('/register', [ResidentsController::class, 'register_res'])->middleware('throttle:5,10')->name('register.res');
 Route::get('/register/check-username', [ResidentsController::class, 'checkUsernameAvailability'])->middleware('throttle:20,1,registration-availability:')->name('register.check-username');
 Route::get('/register/check-availability', [ResidentsController::class, 'checkAccountAvailability'])->middleware('throttle:20,1,registration-availability:')->name('register.check-availability');
+Route::post('/register/check-contacts', [ResidentsController::class, 'checkRegistrationContacts'])
+    ->middleware('throttle:10,10,registration-contact-check:')->block(30, 10)->name('register.check-contacts');
 
 Route::get('/forgot-password', [PasswordResetController::class, 'showLinkRequestForm'])->name('resident.password.request');
 Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLinkEmail'])->middleware('throttle:5,1')->name('resident.password.email');

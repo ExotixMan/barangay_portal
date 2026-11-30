@@ -51,6 +51,36 @@ class RegistrationTest extends TestCase
             ->assertSee('This contact number is already registered');
     }
 
+    public function test_contact_duplicates_are_checked_after_registration_captcha(): void
+    {
+        $this->captchaSettings(true);
+        Http::fake(['www.google.com/recaptcha/api/siteverify' => fn ($request) => Http::response([
+            'success' => $request['response'] === 'test-captcha-token',
+        ])]);
+        $resident = Residents::factory()->create();
+        $details = ['email' => strtoupper($resident->email), 'contact' => $resident->contact];
+
+        $this->postJson('/register/check-contacts', $details + ['g-recaptcha-response' => 'invalid-token'])
+            ->assertUnprocessable()->assertJsonValidationErrors('g-recaptcha-response')
+            ->assertJsonMissingValidationErrors(['email', 'contact']);
+
+        $this->postJson('/register/check-contacts', $details + ['g-recaptcha-response' => 'test-captcha-token'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['email', 'contact']);
+
+        $this->postJson('/register/check-contacts', array_replace($details, ['email' => 'changed@example.test']))
+            ->assertUnprocessable()->assertJsonValidationErrors('g-recaptcha-response')
+            ->assertJsonMissingValidationErrors(['email', 'contact']);
+    }
+
+    public function test_early_contact_check_requires_enabled_captcha(): void
+    {
+        $this->captchaSettings(false);
+
+        $this->postJson('/register/check-contacts', ['email' => 'new@example.test', 'contact' => '09123456789'])
+            ->assertNotFound();
+        Http::assertNothingSent();
+    }
+
     public static function captchaModes(): array
     {
         return ['disabled' => [false], 'enabled' => [true]];
@@ -91,9 +121,14 @@ class RegistrationTest extends TestCase
         Http::fake(['www.google.com/recaptcha/api/siteverify' => Http::response(['success' => true])]);
         $data = $this->registrationData();
         if ($captchaEnabled) {
-            $data['g-recaptcha-response'] = 'test-only-captcha-token';
+            $this->postJson('/register/check-contacts', [
+                'email' => $data['email'],
+                'contact' => $data['contact'],
+                'g-recaptcha-response' => 'test-only-captcha-token',
+            ])->assertOk()->assertJsonStructure(['expires_at']);
         }
         $this->post('/register', $data)->assertSessionHasNoErrors()->assertRedirect(route('otp.form'))->assertSessionHas('resident_otp_hash');
+        Http::assertSentCount($captchaEnabled ? 1 : 0);
         $resident = Residents::where('email', 'new@example.test')->firstOrFail();
         $this->assertFalse($resident->valid_id_verified);
         $this->assertFalse($resident->phone_verified);

@@ -78,9 +78,9 @@
 
                 @php
                     $errorStep = match (true) {
-                        $errors->hasAny(['username', 'email', 'contact']) => 1,
+                        $errors->hasAny(['username', 'email', 'contact', 'g-recaptcha-response']) => 1,
                         $errors->hasAny(['valid_id', 'valid_id_back', 'valid_id_selfie', 'pwd_id_front', 'pwd_id_back', 'student_proof']) => 2,
-                        $errors->hasAny(['password', 'password_confirmation', 'terms', 'g-recaptcha-response']) => 3,
+                        $errors->hasAny(['password', 'password_confirmation', 'terms']) => 3,
                         default => 0,
                     };
                 @endphp
@@ -385,6 +385,26 @@
                         @enderror
                     </div>
 
+                    @if($captchaEnabled)
+                        <div class="captcha-section">
+                            <label for="recaptchaBox" class="mb-2">
+                                <i class="fas fa-shield-alt"></i> {{ __('messages.blade_register_blade_security_check') }}
+                            </label>
+
+                            @if (!empty($recaptchaSiteKey))
+                                <div class="captcha-box" id="recaptchaBox">
+                                    <div class="g-recaptcha" data-sitekey="{{ $recaptchaSiteKey }}"></div>
+                                </div>
+                            @else
+                                <div class="error-message">{{ __('messages.blade_register_blade_captcha_is_not_configured_please_contact_support') }}</div>
+                            @endif
+
+                            @error('g-recaptcha-response')
+                                <div class="error-message" id="captchaError">{{ $message }}</div>
+                            @enderror
+                        </div>
+                    @endif
+
                     <div class="form-actions">
                         <a href="{{ route('login') }}" class="btn-prev">{{ __('messages.register_cancel_btn') }}</a>
                         <button type="button" class="btn-next" data-next="step2">{{ __('messages.register_next_btn') }} <i class="fas fa-arrow-right"></i></button>
@@ -623,26 +643,6 @@
                         @enderror
                     </div>
 
-                    @if($captchaEnabled)
-                        <div class="captcha-section">
-                            <label for="recaptchaBox" class="mb-2">
-                                <i class="fas fa-shield-alt"></i> {{ __('messages.blade_register_blade_security_check') }}
-                            </label>
-
-                            @if (!empty($recaptchaSiteKey))
-                                <div class="captcha-box" id="recaptchaBox">
-                                    <div class="g-recaptcha" data-sitekey="{{ $recaptchaSiteKey }}"></div>
-                                </div>
-                            @else
-                                <div class="error-message">{{ __('messages.blade_register_blade_captcha_is_not_configured_please_contact_support') }}</div>
-                            @endif
-
-                            @error('g-recaptcha-response')
-                                <div class="error-message" id="captchaError">{{ $message }}</div>
-                            @enderror
-                        </div>
-                    @endif
-
                     <div class="form-actions">
                         <button type="button" class="btn-prev" data-prev="step2">
                             <i class="fas fa-arrow-left"></i> {{ __('messages.register_prev_btn') }}
@@ -834,7 +834,7 @@
     @include('shared.js-config', [
     'id' => 'js-config-barangay-system-register-1',
     'data' => [
-        'v1' => ($captchaEnabled && !empty($recaptchaSiteKey)) ? 'true' : 'false',
+        'v1' => $captchaEnabled ? 'true' : 'false',
         'v2' => __('messages.blade_jsdyn_residency_status_status'),
         'v3' => __('messages.blade_register_blade_complete_the_fields_above_to_build_the_full_address'),
         'v4' => __('messages.blade_jsdyn_field_is_required'),
@@ -928,9 +928,10 @@
         'v107' => __('messages.blade_runtime_strength_good'),
         'v108' => __('messages.blade_runtime_strength_strong'),
         'v109' => __('messages.blade_jsdyn_password_strength_label'),
-        'v110' => __('messages.blade_runtime_complete_captcha'),
         'v111' => __('messages.blade_register_blade_creating_account'),
-        'contactFormatValid' => __('registration.contact_format_valid'),
+        'contactFormatValid' => __($captchaEnabled ? 'registration.contact_format_valid_captcha' : 'registration.contact_format_valid'),
+        'contactCheckUrl' => route('register.check-contacts', [], false),
+        'contactCheckUnavailable' => __('registration.contact_check_unavailable'),
         'usernameAvailabilityUrl' => route('register.check-username', [], false),
     ],
 ])

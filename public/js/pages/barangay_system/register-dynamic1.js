@@ -34,6 +34,7 @@ const __cfg_barangay_system_register_1 = JSON.parse(document.getElementById('js-
             let usernameCheckTimer = null;
             let usernameCheck = null;
             let isProgrammaticSubmit = false;
+            let contactApproval = null;
 
             let currentStep = 1;
             const totalSteps = 3;
@@ -163,6 +164,7 @@ const __cfg_barangay_system_register_1 = JSON.parse(document.getElementById('js-
                 emailInput.addEventListener('input', () => {
                     emailInput.value = emailInput.value.trim().toLowerCase();
                     refreshContactHint(emailInput, emailHint);
+                    invalidateContactApproval();
                 });
             }
 
@@ -170,6 +172,7 @@ const __cfg_barangay_system_register_1 = JSON.parse(document.getElementById('js-
                 contactInput.addEventListener('input', () => {
                     contactInput.value = contactInput.value.replace(/\D/g, '').slice(0, 11);
                     refreshContactHint(contactInput, contactHint);
+                    invalidateContactApproval();
                 });
             }
 
@@ -187,7 +190,8 @@ const __cfg_barangay_system_register_1 = JSON.parse(document.getElementById('js-
                 field.parentNode.querySelector('.error-message')?.remove();
 
                 const value = field.value.trim().toLowerCase();
-                const sameAsSubmitted = value === field.defaultValue.trim().toLowerCase();
+                const rejectedValue = hint?.dataset.rejectedValue ?? field.defaultValue.trim().toLowerCase();
+                const sameAsSubmitted = value === rejectedValue;
                 const serverError = sameAsSubmitted ? hint?.dataset.serverError : null;
                 const error = serverError || (value ? getContactFormatError(field) : null);
                 field.classList.toggle('is-invalid', Boolean(error));
@@ -201,6 +205,79 @@ const __cfg_barangay_system_register_1 = JSON.parse(document.getElementById('js-
                 }
 
                 return error;
+            }
+
+            function contactDetails() {
+                return { email: emailInput.value.trim().toLowerCase(), contact: contactInput.value.trim() };
+            }
+
+            function invalidateContactApproval() {
+                if (contactApproval && contactApproval.details !== JSON.stringify(contactDetails())) {
+                    contactApproval = null;
+                    if (window.grecaptcha?.getResponse()) window.grecaptcha.reset();
+                }
+            }
+
+            async function checkRegistrationContacts() {
+                if (!recaptchaEnabled) return true;
+
+                const details = contactDetails();
+                const snapshot = JSON.stringify(details);
+                if (contactApproval?.details === snapshot && contactApproval.expiresAt > Date.now() / 1000) {
+                    return true;
+                }
+
+                if (contactApproval && window.grecaptcha?.getResponse()) window.grecaptcha.reset();
+                contactApproval = null;
+                const token = window.grecaptcha?.getResponse() || '';
+
+                try {
+                    const response = await fetch(__cfg_barangay_system_register_1.contactCheckUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            Accept: 'application/json',
+                            'X-CSRF-TOKEN': form.querySelector('[name="_token"]').value,
+                        },
+                        body: JSON.stringify({ ...details, 'g-recaptcha-response': token }),
+                    });
+                    const result = await response.json();
+                    if (snapshot !== JSON.stringify(contactDetails())) {
+                        if (token) window.grecaptcha.reset();
+                        return false;
+                    }
+
+                    if (response.ok && Number.isFinite(result.expires_at)) {
+                        contactApproval = { details: snapshot, expiresAt: result.expires_at };
+                        clearCaptchaError();
+                        return true;
+                    }
+
+                    if (token) window.grecaptcha.reset();
+                    goToStep('step1');
+                    clearCaptchaError();
+                    const errors = result.errors || {};
+                    let invalidField = null;
+                    for (const [field, hint] of [[emailInput, emailHint], [contactInput, contactHint]]) {
+                        const message = errors[field.name]?.[0];
+                        if (!message) continue;
+                        hint.dataset.serverError = message;
+                        hint.dataset.rejectedValue = details[field.name];
+                        refreshContactHint(field, hint);
+                        invalidField ??= field;
+                    }
+                    if (invalidField) {
+                        invalidField.focus();
+                    } else {
+                        showCaptchaError(errors['g-recaptcha-response']?.[0] || __cfg_barangay_system_register_1.contactCheckUnavailable);
+                        document.getElementById('captchaError')?.scrollIntoView({ block: 'nearest' });
+                    }
+                } catch {
+                    goToStep('step1');
+                    showCaptchaError(__cfg_barangay_system_register_1.contactCheckUnavailable);
+                }
+
+                return false;
             }
 
             function getUsernameFormatError(username) {
@@ -486,6 +563,7 @@ const __cfg_barangay_system_register_1 = JSON.parse(document.getElementById('js-
                 const errorMessage = document.createElement('div');
                 errorMessage.className = 'error-message';
                 errorMessage.id = 'captchaError';
+                errorMessage.setAttribute('role', 'alert');
                 errorMessage.textContent = message;
                 parent.appendChild(errorMessage);
             }
@@ -2398,13 +2476,17 @@ const __cfg_barangay_system_register_1 = JSON.parse(document.getElementById('js-
                     event.preventDefault();
                     if (!validateStep(currentStep)) return;
 
-                    if (currentStep === 1 && usernameField) {
+                    if (currentStep === 1) {
+                        const username = usernameField.value;
                         button.disabled = true;
-                        const available = await checkUsernameAvailability();
-                        button.disabled = false;
-                        if (!available) {
-                            usernameField.focus();
-                            return;
+                        try {
+                            if (!await checkUsernameAvailability()) {
+                                usernameField.focus();
+                                return;
+                            }
+                            if (!await checkRegistrationContacts() || username !== usernameField.value || !validateStep(1)) return;
+                        } finally {
+                            button.disabled = false;
                         }
                     }
 
@@ -2604,22 +2686,7 @@ const __cfg_barangay_system_register_1 = JSON.parse(document.getElementById('js-
                         usernameField.focus();
                         return;
                     }
-                    if (isProgrammaticSubmit) return;
-
-                    if (recaptchaEnabled) {
-                        const captchaToken = window.grecaptcha ? window.grecaptcha.getResponse() : '';
-                        if (!captchaToken) {
-                            showCaptchaError(__cfg_barangay_system_register_1.v110);
-                            const captchaSection = document.querySelector('.captcha-section');
-                            if (captchaSection) {
-                                captchaSection.classList.add('shake');
-                                setTimeout(() => captchaSection.classList.remove('shake'), 400);
-                            }
-                            return;
-                        }
-
-                        clearCaptchaError();
-                    }
+                    if (!await checkRegistrationContacts() || isProgrammaticSubmit || currentStep !== totalSteps) return;
 
                     if (submitBtn) {
                         submitBtn.disabled = true;
